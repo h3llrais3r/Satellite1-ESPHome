@@ -27,6 +27,12 @@ globals:
     type: bool
     restore_value: no
     initial_value: 'false'
+  # Index of the wake word sensitivity select: 0 slightly, 1 moderately, 2 very sensitive. Kept apart from the select
+  # so configs that remove it (custom wake word models) still build; 0 matches the included models' manifests.
+  - id: wake_word_sensitivity_level
+    type: int
+    restore_value: no
+    initial_value: '0'
 
 microphone:
   - platform: satellite1
@@ -308,29 +314,28 @@ script:
   # without verification, so it keeps the normal cutoffs, as does the stop model.
   - id: apply_wake_word_sensitivity
     then:
-      # Note probability cutoffs are set as a quantized uint8 value, each comment has the corresponding floating point cutoff
-      # False Accepts per Hour values are tested against all units and channels from the Dinner Party Corpus.
-      # These cutoffs apply only to the specific models included in the firmware: okay_nabu@20241226.3, hey_jarvis@v2
+      # Models are matched by ID rather than id(), so configs that remove or replace the included models still build
       - lambda: |-
-          const StringRef sensitivity = id(mww_sensitivity_select).current_option();
-          if (id(va).is_wake_word_audio_active() && !id(timer_ringing).state) {
-            uint8_t cutoff = 102;                         // 0.40
-            if (sensitivity == "Slightly sensitive") {
-              cutoff = 128;                               // 0.50
-            } else if (sensitivity == "Very sensitive") {
-              cutoff = 77;                                // 0.30
+          // Probability cutoffs are quantized uint8 values; each comment has the floating point cutoff.
+          // False Accepts per Hour values are tested against all units and channels from the Dinner Party Corpus.
+          // These cutoffs apply only to the models included in the firmware: okay_nabu@20241226.3, hey_jarvis@v2.
+          // Any other model, custom ones and the stop model included, keeps its own cutoff.
+          // Indexed by the sensitivity select option.
+          static const uint8_t OKAY_NABU[] = {217, 176, 143};   // 0.85 -> 0.000, 0.69 -> 0.376, 0.56 -> 0.751 FAPH
+          static const uint8_t HEY_JARVIS[] = {247, 235, 212};  // 0.97 -> 0.563, 0.92 -> 0.939, 0.83 -> 1.502 FAPH
+          static const uint8_t VERIFIED[] = {128, 102, 77};     // 0.50, 0.40, 0.30 while Home Assistant verifies
+          const int level = std::min(std::max(id(wake_word_sensitivity_level), 0), 2);
+          const bool verified = id(va).is_wake_word_audio_active() && !id(timer_ringing).state;
+          for (auto *model : id(mww).get_wake_words()) {
+            const uint8_t *cutoffs;
+            if (model->get_id() == "okay_nabu") {
+              cutoffs = OKAY_NABU;
+            } else if (model->get_id() == "hey_jarvis") {
+              cutoffs = HEY_JARVIS;
+            } else {
+              continue;
             }
-            id(okay_nabu).set_probability_cutoff(cutoff);
-            id(hey_jarvis).set_probability_cutoff(cutoff);
-          } else if (sensitivity == "Slightly sensitive") {
-            id(okay_nabu).set_probability_cutoff(217);    // 0.85 -> 0.000 FAPH on DipCo (Manifest's default)
-            id(hey_jarvis).set_probability_cutoff(247);   // 0.97 -> 0.563 FAPH on DipCo (Manifest's default)
-          } else if (sensitivity == "Moderately sensitive") {
-            id(okay_nabu).set_probability_cutoff(176);    // 0.69 -> 0.376 FAPH on DipCo
-            id(hey_jarvis).set_probability_cutoff(235);   // 0.92 -> 0.939 FAPH on DipCo
-          } else if (sensitivity == "Very sensitive") {
-            id(okay_nabu).set_probability_cutoff(143);    // 0.56 -> 0.751 FAPH on DipCo
-            id(hey_jarvis).set_probability_cutoff(212);   // 0.83 -> 1.502 FAPH on DipCo
+            model->set_probability_cutoff(verified ? VERIFIED[level] : cutoffs[level]);
           }
 
   - id: start_micro_wake_word
@@ -386,4 +391,6 @@ select:
       - Moderately sensitive
       - Very sensitive
     on_value:
+      # Options are in the order of apply_wake_word_sensitivity's cutoff tables
+      - lambda: id(wake_word_sensitivity_level) = i;
       - script.execute: apply_wake_word_sensitivity

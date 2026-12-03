@@ -1,0 +1,7 @@
+packages:
+  sat1: !include .tmp_no_select.yaml
+
+micro_wake_word:
+  id: mww
+  models:
+    - id: !remove hey_jarvis

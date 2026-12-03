@@ -1,0 +1,10 @@
+packages:
+  sat1: !include satellite1.yaml
+
+satellite1_radar: !remove
+
+text_sensor:
+  - id: !remove radar_detected_text
+
+select:
+  - id: !remove mww_sensitivity_select

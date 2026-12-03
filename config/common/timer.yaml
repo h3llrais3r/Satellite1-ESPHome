@@ -19,6 +19,8 @@ switch:
       # Disable stop wake word
       - micro_wake_word.disable_model: stop
       - script.execute: disable_repeat
+      # Back to the cutoffs for Home Assistant verifying the wake word, if it does
+      - script.execute: apply_wake_word_sensitivity
       # Stop any current annoucement (ie: stop the timer ring mid playback)
       - if:
           condition:
@@ -36,6 +38,8 @@ switch:
       # Refresh the LED ring
       - script.execute: control_leds
     on_turn_on:
+      # A wake word stops the timer locally, without verification, so use the normal cutoffs
+      - script.execute: apply_wake_word_sensitivity
       # Duck audio
       - mixer_speaker.apply_ducking:
           id: media_mixing_input
